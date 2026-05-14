@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>WS Messenger</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Courier New', monospace;
+      background: #0d0d0d;
+      color: #e0e0e0;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #login, #chat {
+      width: 420px;
+    }
+
+    /* ── Login ── */
+    #login {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #login h1 { font-size: 1.4rem; color: #7fff7f; letter-spacing: 2px; }
+    #login input {
+      padding: 10px 14px;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 6px;
+      color: #e0e0e0;
+      font-size: 1rem;
+    }
+    #login button {
+      padding: 10px;
+      background: #7fff7f;
+      color: #0d0d0d;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+      cursor: pointer;
+      font-size: 1rem;
+    }
+
+    /* ── Chat ── */
+    #chat { display: none; flex-direction: column; gap: 10px; }
+
+    #chat-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #7fff7f;
+      font-size: 0.85rem;
+    }
+
+    #status {
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 20px;
+      background: #1a1a1a;
+    }
+    #status.connected { color: #7fff7f; }
+    #status.disconnected { color: #ff6b6b; }
+
+    #messages {
+      height: 380px;
+      overflow-y: auto;
+      background: #111;
+      border: 1px solid #222;
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .msg .meta {
+      font-size: 0.7rem;
+      color: #555;
+    }
+    .msg .bubble {
+      display: inline-block;
+      padding: 7px 12px;
+      border-radius: 6px;
+      background: #1e1e1e;
+      border: 1px solid #2a2a2a;
+      max-width: 90%;
+      word-break: break-word;
+    }
+    .msg.mine .meta { text-align: right; }
+    .msg.mine .bubble {
+      background: #1a3a1a;
+      border-color: #2a5a2a;
+      align-self: flex-end;
+    }
+    .msg.system .bubble {
+      background: transparent;
+      border: none;
+      color: #555;
+      font-style: italic;
+      font-size: 0.8rem;
+      align-self: center;
+    }
+
+    #input-row {
+      display: flex;
+      gap: 8px;
+    }
+    #msg-input {
+      flex: 1;
+      padding: 10px 14px;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 6px;
+      color: #e0e0e0;
+      font-size: 0.95rem;
+    }
+    #send-btn {
+      padding: 10px 18px;
+      background: #7fff7f;
+      color: #0d0d0d;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    #send-btn:disabled { background: #333; color: #666; cursor: default; }
+  </style>
+</head>
+<body>
+
+<!-- Шаг 1: Ввод имени -->
+<div id="login">
+  <h1>// MESSENGER</h1>
+  <input id="username-input" type="text" placeholder="Введи имя..." maxlength="20" />
+  <button onclick="connect()">Войти</button>
+</div>
+
+<!-- Шаг 2: Чат -->
+<div id="chat">
+  <div id="chat-header">
+    <span id="chat-title">// CHAT</span>
+    <span id="status" class="disconnected">● offline</span>
+  </div>
+  <div id="messages"></div>
+  <div id="input-row">
+    <input id="msg-input" type="text" placeholder="Сообщение..." disabled />
+    <button id="send-btn" onclick="sendMessage()" disabled>→</button>
+  </div>
+</div>
+
+<script>
+  let ws = null;
+  let myName = '';
+
+  // ── Подключение ──────────────────────────────────────────────────────────────
+  function connect() {
+    const input = document.getElementById('username-input');
+    myName = input.value.trim();
+    if (!myName) return;
+
+    // Показываем чат, прячем логин
+    document.getElementById('login').style.display = 'none';
+    document.getElementById('chat').style.display = 'flex';
+    document.getElementById('chat-title').textContent = `// ${myName}`;
+
+    // Создаём WebSocket — браузер сразу начинает handshake
+    ws = new WebSocket(`ws://localhost:8000/ws/${myName}`);
+
+    ws.onopen = () => {
+      setStatus(true);
+      document.getElementById('msg-input').disabled = false;
+      document.getElementById('send-btn').disabled = false;
+      document.getElementById('msg-input').focus();
+    };
+
+    // Каждое входящее сообщение — это JSON строка, парсим и рендерим
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      renderMessage(data);
+    };
+
+    ws.onclose = () => {
+      setStatus(false);
+      document.getElementById('msg-input').disabled = true;
+      document.getElementById('send-btn').disabled = true;
+    };
+
+    ws.onerror = (err) => {
+      console.error('WS error:', err);
+    };
+  }
+
+  // ── Отправка ─────────────────────────────────────────────────────────────────
+  function sendMessage() {
+    const input = document.getElementById('msg-input');
+    const text = input.value.trim();
+    if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    // Отправляем сырой текст — сервер сам обернёт в JSON
+    ws.send(text);
+    input.value = '';
+  }
+
+  // Enter для отправки
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendMessage();
+  });
+
+  // ── Рендер сообщений ──────────────────────────────────────────────────────────
+  function renderMessage(data) {
+    const box = document.getElementById('messages');
+    const div = document.createElement('div');
+    div.classList.add('msg');
+
+    if (data.type === 'system') {
+      // Системное сообщение (вход/выход)
+      div.classList.add('system');
+      div.innerHTML = `<span class="bubble">${data.text}</span>`;
+
+    } else {
+      // Обычное сообщение
+      const isMine = data.from === myName;
+      if (isMine) div.classList.add('mine');
+
+      div.innerHTML = `
+        <span class="meta">${data.from} · ${timestamp()}</span>
+        <span class="bubble">${escapeHtml(data.text)}</span>
+      `;
+    }
+
+    box.appendChild(div);
+    // Авто-скролл вниз
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ── Утилиты ───────────────────────────────────────────────────────────────────
+  function setStatus(online) {
+    const el = document.getElementById('status');
+    el.textContent = online ? '● online' : '● offline';
+    el.className = online ? 'connected' : 'disconnected';
+  }
+
+  function timestamp() {
+    return new Date().toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  // Защита от XSS — никогда не вставляй пользовательский текст через innerHTML без escaping
+  function escapeHtml(str) {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+</script>
+</body>
+</html>
